@@ -1,0 +1,67 @@
+{
+ "level": 3,
+ "use": "personal",
+ "core": "The whole Routine tracker app: the hero (21-day routine, Day X/21, today's % ring, 21 day bars), then its screens as tabs: Log hours (habit, time of target, start/stop timer, +15m), Tick (count habits with + or check), Weekly (7 boxes per habit, hours this week), Plan (today's routine blocks by time with done circles and start), Tasks (today's routine checklist)",
+ "asked": "do not change the UI of the app: keep it exactly like the app, the whole app working in the widget",
+ "theme": false,
+ "build": "meds",
+ "things": [
+  "21-bar challenge strip",
+  "progress ring",
+  "segmented tabs",
+  "habit cards with play buttons",
+  "weekly boxes",
+  "time-line of routine blocks"
+ ],
+ "ideas": [
+  {
+   "name": "The app itself",
+   "body": "the app's black screen: hero with Day X/21, a mint ring and 21 bars, the app's segmented tabs, then the app's rows for that tab",
+   "holds": "ring = today's %, bars = the 21 days, tabs = the app's screens, rows = habits, blocks or tasks",
+   "detail": "no category chips, no settings, no typing",
+   "own": false,
+   "ground": "#09090a #111113 #b8f5d0 #f4f4f1, dark twin #09090a",
+   "type": "default",
+   "rows": "pastel icon, name, 25m of 1h, round play button",
+   "fit": 5,
+   "calm": false
+  },
+  {
+   "name": "Now rail",
+   "body": "a vertical rail of the day's blocks with a mint now line",
+   "holds": "rail = blocks by time, line = the clock",
+   "detail": "no tick counts",
+   "own": false,
+   "ground": "#09090a #18181b #b8f5d0 #f4f4f1, dark twin #09090a",
+   "type": "default",
+   "rows": "time, block, done ring",
+   "fit": 3,
+   "calm": false
+  },
+  {
+   "name": "21 day tiles",
+   "body": "a 7x3 grid of day tiles that fill in mint",
+   "holds": "tiles = days, fill = today's %",
+   "detail": "no habit rows",
+   "own": false,
+   "ground": "#09090a #222226 #b8f5d0 #ff9c9c, dark twin #09090a",
+   "type": "rounded",
+   "rows": "none",
+   "fit": 2,
+   "calm": false
+  },
+  {
+   "name": "Plain card",
+   "body": "black card, white numbers, grey labels, mint bars",
+   "holds": "Day X/21 and %, habit rows with bars",
+   "detail": "no ring or strip",
+   "own": false,
+   "ground": "#000000 #1c1c1e #b8f5d0 #ffffff, dark twin #000000",
+   "type": "default",
+   "rows": "name and time, bar under",
+   "fit": 4,
+   "calm": true
+  }
+ ],
+ "ownLook": true
+}
