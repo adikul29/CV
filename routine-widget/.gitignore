@@ -1,0 +1,7 @@
+# Output of the widget checker (check.mjs), rebuilt on each run
+*.svg
+index.html
+preview.json
+start.js
+kept/
+.rounds.json
