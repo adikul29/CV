@@ -1,0 +1,31 @@
+{
+ "skill": "c088a724.054423f7",
+ "harness": "1.1",
+ "name": "Routine tracker",
+ "prompt": "Create a single big iOS widget of this app: the 21-day routine habit tracker (log-hour habits with timers, daily ticks, the routine blocks of the day, day X of 21, a day counts at 80%, streak). Don't change the UI of the app, keep it exactly like the app: the whole app working in the widget, with my log hours history. Make it faster and more responsive to taps. The daily ticks are 2 hours of study, 3 hour work, Read a book, Workout and 2x 60g meal. The history shows how many of these tasks I completed each day, as 1/5. Merge the plan and tasks screens into one Tasks screen with the tasks logo, which fills in the task timings automatically from what I record in the other parts of the widget",
+ "look": {
+  "level": 3,
+  "style": "The app itself",
+  "idea": "The tracker app, its hero and its screens",
+  "hero": "Day X/21 with today's % ring and the 21 day bars, as in the app",
+  "archetype": "ring",
+  "palette": "the app's black ground, white ink, mint accent, pastel habit colours",
+  "type": "default"
+ },
+ "hosts": [],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": "second"
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 60
+  }
+ ]
+}

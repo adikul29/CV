@@ -1,6 +1,6 @@
 // Routine tracker, the whole app on the Home Screen, in the app's own look: the 21-day hero (Day X/21, today's % ring, 1 bar for each day),
-// then the app's screens as tabs: Log hours (timers, +15m), Tick, Weekly, History (hours by day), Plan (today's blocks) and Tasks (today's routine).
-// The habits and the routine are those of the Routine tracker app. The widget keeps its own log by day in ctx.state.
+// then the app's screens as tabs: Log hours (timers, +15m), Tick (5 daily tasks), Weekly, History (hours and tasks done by day) and Tasks (today's routine).
+// The Tasks tab fills itself in: each block takes the times and hours that the timers, +15m and ticks record, and ticks itself when its share is logged.
 // Light on purpose, so a tap answers fast: the 21 days are 1 Dots node, each day's score is worked out once, and the timeline holds only the next 3 hours.
 
 // From start.js, as they are
@@ -21,7 +21,7 @@ const streak = (markOf, today) => { if (markOf(today) === false) return 0; let n
 
 // The challenge: Dec 13 to Jan 2. Ids are the app's, so the log keeps its values when names change.
 const START = dayAt(2026, 12, 13), LENGTH = 21, GOAL = 0.8;
-const HABITS = [   // in the app's order. min: minutes to log a day. n: ticks a day. Colors: the app's pastel tones
+const HABITS = [   // min: minutes to log a day. n: ticks a day. from + secs: a tick that ticks itself once those hours are logged
   { id: "maths", name: "Study maths", min: 60, color: "#ffc9a8", icon: "sigma" },
   { id: "physics", name: "Study physics", min: 60, color: "#ffc9a8", icon: "atom" },
   { id: "study3", name: "Study third subject", min: 60, color: "#ffc9a8", icon: "book-open" },
@@ -29,11 +29,11 @@ const HABITS = [   // in the app's order. min: minutes to log a day. n: ticks a 
   { id: "workout", name: "Workout & sprints", min: 90, color: "#b8f5d0", icon: "barbell" },
   { id: "meditate", name: "Meditate", min: 20, color: "#d4c4ff", icon: "flower-lotus" },
   { id: "journal", name: "Journal", min: 30, color: "#d4c4ff", icon: "pencil-simple" },
-  { id: "shake", name: "Protein shake", n: 2, color: "#a8ece6", icon: "pint-glass" },
-  { id: "eggs", name: "Eggs", n: 4, color: "#f6e7a1", icon: "egg" },
-  { id: "cook", name: "Cook 1 meal", n: 1, color: "#a8ece6", icon: "cooking-pot" },
-  { id: "mealcheck", name: "Meals on plan", n: 1, color: "#a8ece6", icon: "fork-knife" },
-  { id: "nophone", name: "No phone till 3 PM", n: 1, color: "#ffc2d6", icon: "device-mobile-slash" },
+  { id: "study2", name: "2 hours of study", n: 1, from: ["maths", "physics", "study3"], secs: 7200, color: "#ffc9a8", icon: "books" },
+  { id: "work3", name: "3 hour work", n: 1, from: ["work"], secs: 10800, color: "#b9d7ff", icon: "briefcase" },
+  { id: "read", name: "Read a book", n: 1, color: "#d4c4ff", icon: "book-bookmark" },
+  { id: "gym", name: "Workout", n: 1, from: ["workout"], secs: 5400, color: "#b8f5d0", icon: "barbell" },
+  { id: "meal", name: "2x 60g meal", n: 2, color: "#a8ece6", icon: "bowl-food" },
 ];
 const BY = Object.fromEntries(HABITS.map(h => [h.id, h])), TIMED = HABITS.filter(h => !h.n), TICKS = HABITS.filter(h => h.n);
 const BLOCKS = [   // the app's routine, minutes of the day
@@ -42,14 +42,15 @@ const BLOCKS = [   // the app's routine, minutes of the day
   { id: "b03-physics", at: 840, to: 900, name: "Study physics", h: "physics" },
   { id: "b04-study3", at: 900, to: 960, name: "Study third subject", h: "study3" },
   { id: "b05-work1", at: 960, to: 1020, name: "Work session", h: "work" },
-  { id: "b06-cook", at: 1020, to: 1080, name: "Meal plan & cook", h: "cook" },
+  { id: "b06-cook", at: 1020, to: 1080, name: "Meal plan & cook", h: "meal" },
   { id: "b07-work2", at: 1080, to: 1200, name: "Work or rest", h: "work" },
   { id: "b08-workout", at: 1200, to: 1290, name: "Workout & sprints", h: "workout" },
   { id: "b09-journal", at: 1290, to: 1350, name: "Journal", h: "journal" },
 ];
 const PLAN = [{ id: "wake", at: 330, name: "Wake up" }, ...BLOCKS, { id: "wind", at: 1350, name: "Wind down" }];
-const TABS = [["hours", "Log hours", "timer"], ["tick", "Tick", "check-circle"], ["week", "Weekly", "calendar-dots"], ["hist", "History", "chart-bar"], ["plan", "Plan", "laptop"], ["tasks", "Tasks", "list-checks"]];
-const MARKS = [...new Set([0, ...BLOCKS.flatMap(b => [b.at, b.to])])], GOAL_SECS = TIMED.reduce((a, h) => a + h.min * 60, 0);
+const OF = {}; for (const b of BLOCKS) (OF[b.h] ??= []).push(b);   // the blocks of each habit, by time
+const TABS = [["hours", "Log hours", "timer"], ["tick", "Tick", "check-circle"], ["week", "Weekly", "calendar-dots"], ["hist", "History", "chart-bar"], ["tasks", "Tasks", "list-checks"]];
+const MARKS = [...new Set([0, ...BLOCKS.flatMap(b => [b.at, b.to])])];
 const RELOAD = 90;   // minutes between reloads; the timeline holds the changes of the next 2 x RELOAD minutes
 
 // The app's look: black, white ink, 1 mint accent, pastel habits
@@ -60,23 +61,37 @@ const T = (s, font, weight = "regular", o = {}) => Text(String(s), { font, weigh
 
 const minsOf = (now, zone) => { const p = {}; for (const { type, value } of formatOf("en-US", { timeZone: zone, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date(now))) p[type] = +value; return (p.hour % 24) * 60 + p.minute; };
 const clock = (m, h12) => { const h = Math.floor(m / 60) % 24, mm = String(m % 60).padStart(2, "0"); return h12 ? (h % 12 || 12) + ":" + mm + (h < 12 ? " AM" : " PM") : h + ":" + mm; };
+const span = (a, b, h12) => b == null ? clock(a, h12) + " – now" : h12 && (a < 720) === (b < 720) ? clock(a, h12).slice(0, -3) + "–" + clock(b, h12) : clock(a, h12) + "–" + clock(b, h12);
 const dur = secs => { const m = Math.floor(secs / 60), h = Math.floor(m / 60); return h && m % 60 ? h + "h " + (m % 60) + "m" : h ? h + "h" : m + "m"; };   // the app's: 40m, 1h 30m, 3h
 
 // All that a picture needs, from the state and the clock. Each day's score is worked out once
 const view = ctx => {
-  const s = ctx.state, now = ctx.now, today = dayOf(now, ctx.timeZone), t = s.timer, start = s.start ?? START, end = start + LENGTH - 1, scores = {};
+  const s = ctx.state, now = ctx.now, zone = ctx.timeZone, today = dayOf(now, zone), t = s.timer, start = s.start ?? START, end = start + LENGTH - 1, scores = {}, h12 = ctx.units?.hours !== 24;
   const base = (id, d) => s.log[d]?.s?.[id] ?? 0;
-  const val = (h, d) => (h.n ? s.log[d]?.c?.[h.id] ?? 0 : base(h.id, d));   // a running timer counts once it stops: until then its time runs live
+  const auto = (h, d) => !!h.from && h.from.reduce((a, id) => a + base(id, d), 0) >= h.secs;
+  const val = (h, d) => (h.n ? (auto(h, d) ? h.n : s.log[d]?.c?.[h.id] ?? 0) : base(h.id, d));   // a running timer counts once it stops: until then its time runs live
   const part = (h, d) => Math.min(1, val(h, d) / (h.n ?? h.min * 60));
   const score = d => (scores[d] ??= s.log[d] ? Math.round(HABITS.reduce((a, h) => a + part(h, d), 0) / HABITS.length * 1e6) / 1e6 : 0);
   const hit = d => score(d) >= GOAL, n = today - start + 1, over = today > end;
   let hits = 0, missed = 0;
   for (let d = start; d <= Math.min(end, today); d++) if (hit(d)) hits++; else if (d < today) missed++;
   const run = streak(d => (d < start ? undefined : hit(d) ? true : d === today ? undefined : false), today);
-  const done = (b, d = today) => { const f = s.log[d]?.b?.[b.id]; if (!b.h) return !!s.log[d]?.a?.[b.id]; if (f === false) return false; return !!f || part(BY[b.h], d) >= 1; };   // the app's rule
-  const sc = score(today);
-  return { s, now, today, t, start, end, base, val, part, score, n, over, hits, missed, run, done, mins: minsOf(now, ctx.timeZone), h12: ctx.units?.hours !== 24, locale: ctx.locale,
-    pct: sc >= 1 ? 100 : Math.floor(sc * 100), undo: !!s.last && s.last.day === today, tab: s.tab?.[ctx.family] ?? "hours" };
+  // A block's share of its habit's hours: the logged time fills the habit's blocks in order
+  const need = b => Math.min(b.to - b.at, BY[b.h].min) * 60;
+  const fill = (b, d = today) => { const list = OF[b.h]; let left = base(b.h, d); for (let i = 0; i < list.length; i++) { const x = list[i], f = i === list.length - 1 ? left : Math.min(need(x), left); if (x === b) return f; left -= f; } return 0; };
+  const done = (b, d = today) => { const e = s.log[d]; if (!b.h) return !!e?.a?.[b.id]; const f = e?.b?.[b.id]; if (f === false) return false; if (f) return true; const h = BY[b.h]; return h.n ? part(h, d) >= 1 : fill(b, d) >= need(b); };
+  const ticked = d => TICKS.filter(h => part(h, d) >= 1).length;
+  // The times that were recorded for a block: its timer runs (each goes to the block of its habit nearest in time), the time of a tick
+  const at = ms => minsOf(ms, zone), off = (b, m) => (m < b.at ? b.at - m : m > b.to ? m - b.to : 0);
+  const timing = b => { const e = s.log[today] ?? {}, h = BY[b.h];
+    if (!h) { const x = e.a?.[b.id]; return typeof x === "number" ? clock(at(x), h12) : null; }
+    if (h.n) { const x = e.k?.[h.id]; return part(h, today) >= 1 && x ? clock(at(x), h12) : null; }
+    const mine = [...(e.p ?? []), ...(t && t.day === today ? [[t.id, t.at, null]] : [])].filter(p => p[0] === h.id)
+      .filter(p => { const m = at(p[1]); return OF[h.id].reduce((a, x) => (off(x, m) < off(a, m) ? x : a)) === b; });
+    return mine.length ? span(at(mine[0][1]), mine[mine.length - 1][2] == null ? null : at(mine[mine.length - 1][2]), h12) : null; };
+  const sc = score(today), tb = s.tab?.[ctx.family];
+  return { s, now, today, t, start, end, base, auto, val, part, score, n, over, hits, missed, run, need, fill, done, ticked, timing, mins: at(now), h12, locale: ctx.locale,
+    pct: sc >= 1 ? 100 : Math.floor(sc * 100), undo: !!s.last && s.last.day === today, tab: tb === "plan" ? "tasks" : TABS.some(([id]) => id === tb) ? tb : "hours" };
 };
 // What to do now: the running timer, else the block now, else the next block, else a habit not done yet
 const pick = (v, timerOnly) => {
@@ -127,31 +142,31 @@ const rows = {
       two(h.name, run ? HStack({ spacing: 0 }, live(v, h.id, fs), g15(of)) : g15(dur(c) + of), {}, bar(h, v.part(h, v.today), cw)),
       Button({ action: "add", args: { id: h.id, at: c } }, T("+15m", fs, "semibold", { label: "Add 15 minutes to " + h.name, color: GRAY, width: bw, height: 32, border: { color: LINE, width: 1 }, cornerRadius: 10 })),
       play(v, h, 32)); }),
+  // The 5 daily tasks. The study, work and workout ones tick themselves once their hours are logged
   tick: (v, ht) => TICKS.map(h => { const c = v.val(h, v.today), on = c >= h.n, st = streak(d => (v.part(h, d) >= 1 ? true : d === v.today ? undefined : false), v.today);
+    const got = h.from ? h.from.reduce((a, id) => a + v.base(id, v.today), 0) : 0;
     return HStack(ROW(ht), Icon(h.icon, { font: 17, color: h.color, width: 20 }),
-      two(h.name, g15((h.n > 1 ? c + "/" + h.n + " today" : on ? "Done today" : "Not yet today") + " · Streak " + st)),
+      two(h.name, g15((on ? "Done today" : h.from ? dur(got) + " of " + dur(h.secs) : h.n > 1 ? c + "/" + h.n + " today" : "Not yet today") + " · Streak " + st)),
       Button({ action: "tap", args: { id: h.id, n: c } }, h.n > 1 && !on ? ZStack({ width: 32, height: 32, label: "Add 1, " + h.name + ", " + c + " of " + h.n }, Circle({ stroke: LINE, lineWidth: 1.5, width: 28, height: 28 }), Icon("plus", { font: 17, weight: "bold", color: INK }))
         : circ(on, h.color, (on ? "Done, " : "Not done, ") + h.name))); }),
   week: (v, ht) => { const mon = v.today - (partsOf(v.today).weekday + 6) % 7, days = Array.from({ length: 7 }, (_, i) => mon + i);
     return HABITS.map(h => { const hits = days.filter(d => d <= v.today && v.part(h, d) >= 1).length, secs = h.n ? 0 : days.reduce((a, d) => a + v.base(h.id, d), 0);
       return HStack(ROW(ht), two(h.name, g15(hits + "/7 days" + (h.n ? "" : " · " + dur(secs)))),
         Dots({ data: days.map(d => (d > v.today ? 0 : v.part(h, d))), columns: 7, gap: 0.3, shape: "rounded", color: h.color, empty: S3, today: v.today - mon, width: 112, label: h.name + ", " + hits + " of 7 days this week" })); }); },
-  hist: (v, ht) => Array.from({ length: 14 }, (_, i) => { const d = v.today - i, by = TIMED.map(h => [h, v.base(h.id, d)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), tot = by.reduce((a, x) => a + x[1], 0);
-    return HStack(ROW(ht), two(i === 0 ? "Today" : i === 1 ? "Yesterday" : sayDay(d, v.locale), g15(by.length ? by[0][0].name + (by.length > 1 ? " +" + (by.length - 1) : "") : "Nothing logged")),
-      VStack({ align: "trailing", spacing: 5, width: 64 }, T(dur(tot), fs, "semibold", { color: tot ? INK : MUTED, monospacedDigit: true }),
-        HStack({ spacing: 0, width: 56, height: 4, background: FAINT, clip: "capsule", frameAlign: "leading" }, by.slice(0, 3).map(([h, x]) => Rectangle({ fill: h.color, width: Math.min(1, x / GOAL_SECS) * 56, height: 4 })), Spacer({ minLength: 0 })))); }),
-  plan: (v, ht) => PLAN.map(b => { const on = v.done(b), h = BY[b.h], now = b.h && b.at <= v.mins && v.mins < b.to;
-    const prog = !h ? "" : " · " + (h.n ? v.val(h, v.today) + "/" + h.n : dur(v.val(h, v.today)) + "/" + dur(h.min * 60));
-    return HStack(ROW(ht), two(b.name, g15((now ? "Now" : clock(b.at, v.h12)) + prog, { color: now ? ACC : GRAY }), { color: on ? MUTED : INK }),
+  // Each day: the hours logged, and how many of the 5 daily tasks were done
+  hist: (v, ht) => Array.from({ length: 14 }, (_, i) => { const d = v.today - i, tot = TIMED.reduce((a, h) => a + v.base(h.id, d), 0), k = v.ticked(d);
+    return HStack(ROW(ht), two(i === 0 ? "Today" : i === 1 ? "Yesterday" : sayDay(d, v.locale), g15(tot ? dur(tot) + " logged" : "Nothing logged")),
+      VStack({ align: "trailing", spacing: 5, width: 64 }, T(k + "/" + TICKS.length, fs, "semibold", { color: k === TICKS.length ? ACC : k ? INK : MUTED, monospacedDigit: true }),
+        Dots({ data: TICKS.map(h => (v.part(h, d) >= 1 ? 1 : 0)), columns: TICKS.length, gap: 0.3, shape: "rounded", color: ACC, empty: S3, width: 56, label: k + " of " + TICKS.length + " tasks done" }))); }),
+  // Today's routine, filled in from what was recorded: the times of the timers and ticks in mint, else the planned time
+  tasks: (v, ht) => PLAN.map(b => { const on = v.done(b), h = BY[b.h], when = v.timing(b), now = !on && b.at <= v.mins && v.mins < (b.to ?? b.at + 30);
+    const prog = !h ? "" : " · " + (h.n ? v.val(h, v.today) + "/" + h.n : dur(v.fill(b)) + "/" + dur(v.need(b)));
+    return HStack(ROW(ht), two(b.name, g15((when ?? (now ? "Now" : clock(b.at, v.h12))) + prog, { color: when || now ? ACC : GRAY }), { color: on ? MUTED : INK }),
       Button({ action: "block", args: { id: b.id, on: !on } }, circ(on, ACC, (on ? "Done, " : "Not done, ") + b.name))); }),
-  tasks: (v, ht) => BLOCKS.map(b => { const on = v.done(b);
-    return Button({ action: "block", args: { id: b.id, on: !on } }, HStack({ ...ROW(ht), spacing: 10 },
-      ZStack({ width: 22, height: 22, label: (on ? "Done, " : "Not done, ") + b.name }, RoundedRectangle({ radius: 6, stroke: ACC, lineWidth: 1.5, width: 20, height: 20, hidden: on }), RoundedRectangle({ radius: 6, fill: ACC, width: 22, height: 22, hidden: !on }), Icon("check", { font: 17, weight: "bold", color: DARK, hidden: !on })),
-      T(b.name, fs, "regular", { ...LEFT, lineLimit: 2, color: on ? MUTED : ACC }), g15(clock(b.at, v.h12), { fixedSize: true }))); }),
 };
 // The app's tabs as icons; the one that is open is white
-const tabs = (v, w) => { const tw = Math.floor((w - 32 - 12 - 24) / 6);
-  return HStack({ spacing: 0, width: w, height: 36 }, HStack({ spacing: 4, width: tw * 6 + 24, height: 36, padding: 2, background: S1, cornerRadius: 12, border: { color: LINE, width: 1 } }, TABS.map(([id, name, icon]) =>
+const tabs = (v, w) => { const n = TABS.length, tw = Math.floor((w - 32 - 12 - 4 * (n - 1) - 4) / n);
+  return HStack({ spacing: 0, width: w, height: 36 }, HStack({ spacing: 4, width: tw * n + 4 * (n - 1) + 4, height: 36, padding: 2, background: S1, cornerRadius: 12, border: { color: LINE, width: 1 } }, TABS.map(([id, name, icon]) =>
   Button({ action: "tab", args: { tab: id } }, Icon(icon, { font: 17, color: v.tab === id ? DARK : GRAY, label: name + (v.tab === id ? ", open" : ""), width: tw, height: 32, background: v.tab === id ? INK : undefined, cornerRadius: 10 })))), Spacer({ minLength: 0 }), undo(v, 32)); };
 const screen = (v, ht, w) => List({ id: v.tab, spacing: 0 }, rows[v.tab](v, ht, w));
 // The app's "Now" line: the block now and its button
@@ -166,16 +181,16 @@ const now = (v, f, w) => { const h = f?.h, run = f?.say === "Running", tick = h?
 
 widget = {
   layout: 2,
-  initialState: { start: null, log: {}, timer: null, last: null, tab: {} },   // log: {day: {s: {id: seconds}, c: {id: ticks}, b: {block: done}, a: {wake|wind: done}}}. timer: {id, at, day}
+  initialState: { start: null, log: {}, timer: null, last: null, tab: {} },   // log: {day: {s: {id: seconds}, c: {id: ticks}, b: {block: done}, a: {wake|wind: time}, k: {id: time ticked}, p: [[id, from, to]]}}. timer: {id, at, day}
   refreshMinutes: RELOAD,
   actions: {
     tap(ctx, a) {
       const s = ctx.state, today = dayOf(ctx.now, ctx.timeZone), h = BY[a.id]; if (!h) return;
-      if (h.n) { const c = s.log[today]?.c?.[h.id] ?? 0; if (c !== a.n) return; keep(s, today); day(s, today).c[h.id] = c >= h.n ? 0 : c + 1; }
+      if (h.n) { const v = view(ctx), c = v.val(h, today); if (c !== a.n || v.auto(h, today)) return; keep(s, today); const e = day(s, today); e.c[h.id] = c >= h.n ? 0 : c + 1; if (e.c[h.id] >= h.n) (e.k ??= {})[h.id] = ctx.now; }
       else {
         if ((s.timer?.id === h.id) === a.run) return;   // a tap on an old picture
         keep(s, today, s.timer?.day);
-        if (s.timer) { const t = s.timer, e = day(s, t.day); e.s[t.id] = (e.s[t.id] ?? 0) + Math.max(0, Math.round((ctx.now - t.at) / 1000)); s.timer = null; }
+        if (s.timer) { const t = s.timer, e = day(s, t.day); e.s[t.id] = (e.s[t.id] ?? 0) + Math.max(0, Math.round((ctx.now - t.at) / 1000)); (e.p ??= []).push([t.id, t.at, ctx.now]); if (e.p.length > 30) e.p.shift(); s.timer = null; }
         if (a.run) s.timer = { id: h.id, at: ctx.now, day: today };
       }
       for (const k of Object.keys(s.log)) if (+k < today - 60) delete s.log[k];
@@ -185,10 +200,11 @@ widget = {
       const c = s.log[today]?.s?.[h.id] ?? 0; if (c !== a.at) return; keep(s, today); day(s, today).s[h.id] = c + 900;
     },
     block(ctx, a) {   // a block or the wake and wind-down marks, done or not. A block of a tick habit sets the ticks, as in the app
-      const s = ctx.state, today = dayOf(ctx.now, ctx.timeZone), b = PLAN.find(x => x.id === a.id); if (!b || view(ctx).done(b) === a.on) return;
-      keep(s, today); const e = day(s, today), h = BY[b.h];
-      if (!b.h) (e.a ??= {})[b.id] = a.on;
-      else if (h.n) { e.c[h.id] = a.on ? h.n : 0; if (e.b) delete e.b[b.id]; }
+      const s = ctx.state, today = dayOf(ctx.now, ctx.timeZone), b = PLAN.find(x => x.id === a.id), v = view(ctx); if (!b || v.done(b) === a.on) return;
+      const h = BY[b.h]; if (h?.n && v.auto(h, today)) return;
+      keep(s, today); const e = day(s, today);
+      if (!b.h) (e.a ??= {})[b.id] = a.on ? ctx.now : false;
+      else if (h.n) { e.c[h.id] = a.on ? h.n : 0; if (a.on) (e.k ??= {})[h.id] = ctx.now; if (e.b) delete e.b[b.id]; }
       else (e.b ??= {})[b.id] = a.on;
     },
     tab(ctx, a) { if (TABS.some(([id]) => id === a.tab)) ctx.state.tab = { ...ctx.state.tab, [ctx.family]: a.tab }; },
