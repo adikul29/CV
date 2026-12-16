@@ -1,6 +1,7 @@
 // Routine tracker, the whole app on the Home Screen, in the app's own look: the 21-day hero (Day X/21, today's % ring, 1 bar for each day),
 // then the app's screens as tabs: Log hours (timers, +15m), Tick, Weekly, History (hours by day), Plan (today's blocks) and Tasks (today's routine).
 // The habits and the routine are those of the Routine tracker app. The widget keeps its own log by day in ctx.state.
+// Light on purpose, so a tap answers fast: the 21 days are 1 Dots node, each day's score is worked out once, and the timeline holds only the next 3 hours.
 
 // From start.js, as they are
 const DAY = 86400000;
@@ -48,6 +49,8 @@ const BLOCKS = [   // the app's routine, minutes of the day
 ];
 const PLAN = [{ id: "wake", at: 330, name: "Wake up" }, ...BLOCKS, { id: "wind", at: 1350, name: "Wind down" }];
 const TABS = [["hours", "Log hours", "timer"], ["tick", "Tick", "check-circle"], ["week", "Weekly", "calendar-dots"], ["hist", "History", "chart-bar"], ["plan", "Plan", "laptop"], ["tasks", "Tasks", "list-checks"]];
+const MARKS = [...new Set([0, ...BLOCKS.flatMap(b => [b.at, b.to])])], GOAL_SECS = TIMED.reduce((a, h) => a + h.min * 60, 0);
+const RELOAD = 90;   // minutes between reloads; the timeline holds the changes of the next 2 x RELOAD minutes
 
 // The app's look: black, white ink, 1 mint accent, pastel habits
 const G = "#09090a", S1 = "#111113", S3 = "#222226", LINE = "#2b2b31", INK = "#f4f4f1", GRAY = "#8d8d94", MUTED = "#f4f4f18c", ACC = "#b8f5d0", MISS = "#593d3f", DARK = "#0a0a0a";
@@ -59,16 +62,16 @@ const minsOf = (now, zone) => { const p = {}; for (const { type, value } of form
 const clock = (m, h12) => { const h = Math.floor(m / 60) % 24, mm = String(m % 60).padStart(2, "0"); return h12 ? (h % 12 || 12) + ":" + mm + (h < 12 ? " AM" : " PM") : h + ":" + mm; };
 const dur = secs => { const m = Math.floor(secs / 60), h = Math.floor(m / 60); return h && m % 60 ? h + "h " + (m % 60) + "m" : h ? h + "h" : m + "m"; };   // the app's: 40m, 1h 30m, 3h
 
-// All that a picture needs, from the state and the clock
+// All that a picture needs, from the state and the clock. Each day's score is worked out once
 const view = ctx => {
-  const s = ctx.state, now = ctx.now, today = dayOf(now, ctx.timeZone), t = s.timer, start = s.start ?? START, end = start + LENGTH - 1;
+  const s = ctx.state, now = ctx.now, today = dayOf(now, ctx.timeZone), t = s.timer, start = s.start ?? START, end = start + LENGTH - 1, scores = {};
   const base = (id, d) => s.log[d]?.s?.[id] ?? 0;
   const val = (h, d) => (h.n ? s.log[d]?.c?.[h.id] ?? 0 : base(h.id, d));   // a running timer counts once it stops: until then its time runs live
   const part = (h, d) => Math.min(1, val(h, d) / (h.n ?? h.min * 60));
-  const score = d => Math.round(HABITS.reduce((a, h) => a + part(h, d), 0) / HABITS.length * 1e6) / 1e6;
+  const score = d => (scores[d] ??= s.log[d] ? Math.round(HABITS.reduce((a, h) => a + part(h, d), 0) / HABITS.length * 1e6) / 1e6 : 0);
   const hit = d => score(d) >= GOAL, n = today - start + 1, over = today > end;
-  const hits = Array.from({ length: LENGTH }, (_, i) => start + i).filter(d => d <= today && hit(d)).length;
-  const missed = Array.from({ length: LENGTH }, (_, i) => start + i).filter(d => d < today && !hit(d)).length;
+  let hits = 0, missed = 0;
+  for (let d = start; d <= Math.min(end, today); d++) if (hit(d)) hits++; else if (d < today) missed++;
   const run = streak(d => (d < start ? undefined : hit(d) ? true : d === today ? undefined : false), today);
   const done = (b, d = today) => { const f = s.log[d]?.b?.[b.id]; if (!b.h) return !!s.log[d]?.a?.[b.id]; if (f === false) return false; return !!f || part(BY[b.h], d) >= 1; };   // the app's rule
   const sc = score(today);
@@ -90,11 +93,10 @@ const ring = (v, d) => ZStack({ width: d, height: d, label: "Today " + v.pct + "
   Circle({ stroke: S3, lineWidth: 4, width: d - 4, height: d - 4 }),
   Circle({ stroke: ACC, lineWidth: 4, lineCap: "round", trim: [0, Math.max(v.pct / 100, 0.001)], rotation: -90, width: d - 4, height: d - 4, hidden: !(v.pct > 0) }),
   T(v.pct + "%", 13, "semibold", { contentTransition: "numericText" }));
-const strip = (v, w, h) => { const gap = 3, bw = (w - gap * (LENGTH - 1)) / LENGTH;
-  return HStack({ spacing: gap, width: w, height: h, label: v.hits + " of " + LENGTH + " days hit" }, Array.from({ length: LENGTH }, (_, i) => {
-    const d = v.start + i, now = d === v.today, sc = d > v.today ? 0 : v.score(d), hit = d <= v.today && sc >= GOAL;
-    return ZStack({ align: "bottom", width: bw, height: h, cornerRadius: 3 }, RoundedRectangle({ radius: 3, fill: hit ? ACC : d < v.today ? MISS : S3, width: bw, height: h }),
-      now && !hit && sc > 0 ? Rectangle({ fill: ACC, width: bw, height: Math.min(1, sc / GOAL) * h }) : null, now ? RoundedRectangle({ radius: 3, stroke: INK, lineWidth: 1.5, width: bw, height: h }) : null); })); };
+// The 21 days as 1 node: mint when hit, dark red when missed, today as strong as its share of 80%, with a ring
+const strip = (v, w, h) => Dots({ columns: LENGTH, gap: 0.3, shape: "rounded", color: ACC, empty: S3, width: w, height: h, frameAlign: "leading",
+  today: v.today >= v.start && v.today <= v.end ? v.today - v.start : undefined, label: v.hits + " of " + LENGTH + " days hit",
+  data: Array.from({ length: LENGTH }, (_, i) => { const d = v.start + i; if (d > v.today) return 0; const sc = v.score(d); return sc >= GOAL ? ACC : d < v.today ? MISS : Math.min(1, sc / GOAL); }) });
 const label = v => (v.over ? LENGTH + "-day routine finished" : v.n < 1 ? "Starts " + sayDay(v.start, v.locale, { month: "short", day: "numeric" }) : LENGTH + "-day routine");
 const hero = (v, w) => { const rw = v.over ? 92 : 48;
   return HStack({ spacing: 12, height: 48, width: w },
@@ -135,10 +137,9 @@ const rows = {
       return HStack(ROW(ht), two(h.name, g15(hits + "/7 days" + (h.n ? "" : " · " + dur(secs)))),
         Dots({ data: days.map(d => (d > v.today ? 0 : v.part(h, d))), columns: 7, gap: 0.3, shape: "rounded", color: h.color, empty: S3, today: v.today - mon, width: 112, label: h.name + ", " + hits + " of 7 days this week" })); }); },
   hist: (v, ht) => Array.from({ length: 14 }, (_, i) => { const d = v.today - i, by = TIMED.map(h => [h, v.base(h.id, d)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), tot = by.reduce((a, x) => a + x[1], 0);
-    const goal = TIMED.reduce((a, h) => a + h.min * 60, 0);
     return HStack(ROW(ht), two(i === 0 ? "Today" : i === 1 ? "Yesterday" : sayDay(d, v.locale), g15(by.length ? by[0][0].name + (by.length > 1 ? " +" + (by.length - 1) : "") : "Nothing logged")),
       VStack({ align: "trailing", spacing: 5, width: 64 }, T(dur(tot), fs, "semibold", { color: tot ? INK : MUTED, monospacedDigit: true }),
-        HStack({ spacing: 0, width: 56, height: 4, background: FAINT, clip: "capsule", frameAlign: "leading" }, by.slice(0, 3).map(([h, x]) => Rectangle({ fill: h.color, width: Math.min(1, x / goal) * 56, height: 4 })), Spacer({ minLength: 0 })))); }),
+        HStack({ spacing: 0, width: 56, height: 4, background: FAINT, clip: "capsule", frameAlign: "leading" }, by.slice(0, 3).map(([h, x]) => Rectangle({ fill: h.color, width: Math.min(1, x / GOAL_SECS) * 56, height: 4 })), Spacer({ minLength: 0 })))); }),
   plan: (v, ht) => PLAN.map(b => { const on = v.done(b), h = BY[b.h], now = b.h && b.at <= v.mins && v.mins < b.to;
     const prog = !h ? "" : " · " + (h.n ? v.val(h, v.today) + "/" + h.n : dur(v.val(h, v.today)) + "/" + dur(h.min * 60));
     return HStack(ROW(ht), two(b.name, g15((now ? "Now" : clock(b.at, v.h12)) + prog, { color: now ? ACC : GRAY }), { color: on ? MUTED : INK }),
@@ -166,7 +167,7 @@ const now = (v, f, w) => { const h = f?.h, run = f?.say === "Running", tick = h?
 widget = {
   layout: 2,
   initialState: { start: null, log: {}, timer: null, last: null, tab: {} },   // log: {day: {s: {id: seconds}, c: {id: ticks}, b: {block: done}, a: {wake|wind: done}}}. timer: {id, at, day}
-  refreshMinutes: 360,
+  refreshMinutes: RELOAD,
   actions: {
     tap(ctx, a) {
       const s = ctx.state, today = dayOf(ctx.now, ctx.timeZone), h = BY[a.id]; if (!h) return;
@@ -206,9 +207,9 @@ widget = {
       s.last = { day: today, start: s.start, timer: s.timer, log: {} }; s.start = today;
     },
   },
-  timeline(ctx) {   // a picture at each start and end of a block, and at midnight
-    const m = minsOf(ctx.now, ctx.timeZone), zero = ctx.now - (ctx.now % 60000) - m * 60000, marks = [...new Set([0, ...BLOCKS.flatMap(b => [b.at, b.to])])];
-    return [0, 1440].flatMap(o => marks.map(x => x + o)).filter(x => x > m && x <= m + 780).sort((a, b) => a - b).map(x => ({ at: zero + x * 60000 + 1000, state: {} }));
+  timeline(ctx) {   // a picture at each start and end of a block and at midnight, for the next 2 reloads only: fewer pictures to draw after a tap
+    const m = minsOf(ctx.now, ctx.timeZone), zero = ctx.now - (ctx.now % 60000) - m * 60000;
+    return [0, 1440].flatMap(o => MARKS.map(x => x + o)).filter(x => x > m && x <= m + 2 * RELOAD).sort((a, b) => a - b).map(x => ({ at: zero + x * 60000 + 1000, state: {} }));
   },
   relevantNow(ctx) { return !!ctx.state.timer; },
   render(ctx) {
